@@ -20,6 +20,7 @@ import pynini
 from pynini.lib import pynutil
 
 from nemo_text_processing.inverse_text_normalization.hi.graph_utils import (
+    NEMO_SIGMA,
     GraphFst,
     delete_extra_space,
     delete_space,
@@ -65,7 +66,7 @@ class ClassifyFst(GraphFst):
         far_file = None
         if cache_dir is not None and cache_dir != "None":
             os.makedirs(cache_dir, exist_ok=True)
-            far_file = os.path.join(cache_dir, "hi_itn_transcript.far")
+            far_file = os.path.join(cache_dir, "hi_itn_transcript_v2.far")
         if not overwrite_cache and far_file and os.path.exists(far_file):
             self.fst = pynini.Far(far_file, mode="r")["tokenize_and_classify"]
             logging.info(f"ClassifyFst.fst was restored from {far_file}.")
@@ -92,9 +93,11 @@ class ClassifyFst(GraphFst):
             telephone_graph = telephone.fst
             punct_graph = PunctuationFst().fst
             whitelist_graph = WhiteListFst().fst
+            whitelist_graph = (NEMO_SIGMA - "डॉक्टर") @ whitelist_graph
             word_graph = WordFst().fst
+            transcript_graph, ambiguous_inputs = transcript_numbers()
 
-            classify = (
+            numbers = (
                 pynutil.add_weight(cardinal_graph, 1.1)
                 | pynutil.add_weight(ordinal_graph, 1.1)
                 | pynutil.add_weight(decimal_graph, 1.1)
@@ -104,9 +107,13 @@ class ClassifyFst(GraphFst):
                 | pynutil.add_weight(measure_graph, 1.1)
                 | pynutil.add_weight(money_graph, 1.1)
                 | pynutil.add_weight(telephone_graph, 1.1)
+            )
+            numbers = (NEMO_SIGMA - ambiguous_inputs) @ numbers
+            classify = (
+                numbers
                 | pynutil.add_weight(word_graph, 100)
                 | pynutil.add_weight(whitelist_graph, 1.01)
-                | transcript_numbers()
+                | transcript_graph
             )
 
             punct = pynutil.insert("tokens { ") + pynutil.add_weight(punct_graph, weight=1.1) + pynutil.insert(" }")

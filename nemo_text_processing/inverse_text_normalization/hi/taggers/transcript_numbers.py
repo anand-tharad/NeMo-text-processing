@@ -36,7 +36,7 @@ def spelling_key(word):
 
 
 def transcript_numbers():
-    """Build weighted name tokens for numeric expressions and their contexts."""
+    """Build weighted name tokens and the acceptor for ambiguous standalone words."""
     rewrites = dict(SPELLING)
     # Canonically equivalent precomposed nukta letters also occur in ASR output.
     for codepoint in range(0x0900, 0x0980):
@@ -81,6 +81,7 @@ def transcript_numbers():
     gap = pynini.closure(NEMO_WHITE_SPACE, 1)
     small = [(value, read(value)) for value in range(100)]
     ambiguous = keys(AMBIGUOUS)
+    ambiguous_inputs = pynini.project(spelling @ ambiguous, "input").optimize()
     standalone = output(small, exclude=ambiguous)
     two_digits = output(small, width=2)
     hundred_marker = lexeme("hundred", 100)
@@ -163,19 +164,14 @@ def transcript_numbers():
     )).optimize()
 
     def followed_by(graph, context, weight):
-        # Consume the cue to constrain the number and emit the original cue as a separate token.
+        # Preserve the cue and keep it in the same token as the number.
         cue = pynini.project(spelling @ keys(context), "input").optimize()
-        number_and_cue = (
-            tagged(spelling @ graph)
-            + pynutil.delete(gap)
-            + pynutil.insert(' } tokens { ')
-            + tagged(cue)
-        )
+        number_and_cue = tagged((spelling @ graph) + pynini.cross(gap, NEMO_NON_BREAKING_SPACE) + cue)
         return pynutil.add_weight(number_and_cue, weight)
 
     plain = standalone | compounds | decimal | shorthand | fraction
     duration_pair = year_head + pynini.cross(gap, NEMO_NON_BREAKING_SPACE) + year_tail
-    return (
+    graph = (
         pynutil.add_weight(tagged(spelling @ plain), 1.2)
         | pynutil.add_weight(tagged(spelling @ year), 1.2)
         | pynutil.add_weight(tagged(spelling @ explicit), 0.7)
@@ -183,4 +179,7 @@ def transcript_numbers():
         | followed_by(implicit, DURATIONS + " " + COUNTS, 1.0)
         | followed_by(duration_pair, DURATIONS, 1.1)
         | followed_by(clock_fractions, "बजे", 0.6)
+        | followed_by(output(small) | compounds | decimal | fraction, DURATIONS, 0.6)
+        | followed_by(fraction, COUNTS + " रुपया रुपये रुपयों", 0.6)
     ).optimize()
+    return graph, ambiguous_inputs

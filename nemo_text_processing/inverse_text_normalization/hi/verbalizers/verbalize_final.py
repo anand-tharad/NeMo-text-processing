@@ -48,4 +48,8 @@ class VerbalizeFinalFst(GraphFst):
         )
         graph = delete_space + pynini.closure(graph + delete_extra_space) + graph + delete_space
         ascii_digits = pynini.string_map(zip("०१२३४५६७८९", "0123456789"))
-        self.fst = (graph @ pynini.cdrewrite(ascii_digits, "", "", NEMO_SIGMA)).optimize()
+        digit_output = pynini.cdrewrite(ascii_digits, "", "", NEMO_SIGMA)
+        attach_punctuation = pynini.cdrewrite(
+            pynutil.delete(" "), "", pynini.union(",", ".", "!", "?", ":", ";", "।", "॥"), NEMO_SIGMA
+        )
+        self.fst = (graph @ digit_output @ attach_punctuation).optimize()
