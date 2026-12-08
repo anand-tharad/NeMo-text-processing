@@ -1,0 +1,186 @@
+"""Number expressions used by the Hindi transcript classifier."""
+
+import unicodedata
+from collections import defaultdict
+
+import pynini
+from pynini.lib import pynutil
+
+from nemo_text_processing.inverse_text_normalization.hi.graph_utils import (
+    NEMO_NON_BREAKING_SPACE,
+    NEMO_SIGMA,
+    NEMO_WHITE_SPACE,
+)
+from nemo_text_processing.inverse_text_normalization.hi.utils import get_abs_path
+
+
+SPELLING = {
+    "़": "", "्": "", "ँ": "", "ं": "", "ी": "ि", "ू": "ु", "ॉ": "ो", "ै": "े",
+    "ऑ": "ओ", "ऐ": "ए", "ई": "इ", "ऊ": "उ",
+}
+AMBIGUOUS = "एक दो वन टू फोर फॉर एट ऐट सेवन"
+CONNECTORS = "टू टु"
+POINTS = "पॉइंट पॉइन्ट प्वाइंट पोइंट दशमलव"
+DURATIONS = (
+    "साल वर्ष बरस महीने महीना महीनों माह हफ्ते हफ्ता सप्ताह दिन दिनों घंटे घंटा घंटों "
+    "मिनट सेकंड इयर इयर्स ईयर ईयर्स मंथ मंथ्स वीक वीक्स डे डेज़ डेज आवर आवर्स मिनट्स"
+)
+COUNTS = (
+    "बजे बार दफा गोली गोलियां टैबलेट टैबलेट्स कैप्सूल चम्मच किलो ग्राम मिलीग्राम लीटर "
+    "एमएल केजी किलोग्राम डोज डोज़ खुराक इंजेक्शन बच्चे बच्चा टाइम टाइम्स परसेंट प्रतिशत डिग्री"
+)
+
+
+def spelling_key(word):
+    return unicodedata.normalize("NFD", word).translate(str.maketrans(SPELLING))
+
+
+def transcript_numbers():
+    """Build weighted name tokens for numeric expressions and their contexts."""
+    rewrites = dict(SPELLING)
+    # Canonically equivalent precomposed nukta letters also occur in ASR output.
+    for codepoint in range(0x0900, 0x0980):
+        char = chr(codepoint)
+        key = spelling_key(char)
+        if key != char:
+            rewrites[char] = key
+    spelling = pynini.cdrewrite(pynini.string_map(rewrites.items()), "", "", NEMO_SIGMA)
+
+    aliases = defaultdict(set)
+    with open(get_abs_path("data/numbers/transcript_numbers.tsv"), encoding="utf-8") as lexicon:
+        for line in lexicon:
+            role, value, word = line.rstrip().split("\t")
+            aliases[role, int(value)].add(spelling_key(word))
+
+    def words(forms):
+        return pynini.union(*sorted(forms))
+
+    def keys(forms):
+        return words({spelling_key(word) for word in forms.split()})
+
+    def lexeme(role, value):
+        return words(aliases[role, value])
+
+    def read(value):
+        forms = aliases["hi", value] | aliases["en", value]
+        graph = words(forms) if forms else pynini.Fst()
+        tens, units = divmod(value, 10)
+        if tens >= 2 and units:
+            graph |= lexeme("en", tens * 10) + gap + lexeme("en", units)
+        return graph.optimize()
+
+    def output(values, width=0, exclude=None):
+        return pynini.union(*(
+            pynini.cross(forms if exclude is None else forms - exclude, str(value).zfill(width))
+            for value, forms in values
+        )).optimize()
+
+    def tagged(graph):
+        return pynutil.insert('name: "') + graph + pynutil.insert('"')
+
+    gap = pynini.closure(NEMO_WHITE_SPACE, 1)
+    small = [(value, read(value)) for value in range(100)]
+    ambiguous = keys(AMBIGUOUS)
+    standalone = output(small, exclude=ambiguous)
+    two_digits = output(small, width=2)
+    hundred_marker = lexeme("hundred", 100)
+    hundred = pynutil.delete(gap + hundred_marker)
+    hundreds = output(small[1:]) + hundred + (
+        pynutil.delete(gap) + two_digits | pynutil.insert("00")
+    )
+    hundreds |= pynini.cross(hundred_marker, "1") + (
+        pynutil.delete(gap) + two_digits | pynutil.insert("00")
+    )
+    low = (output(small) | hundreds).optimize()
+
+    def scale(exponent, remainder, slots):
+        marker = lexeme("scale", exponent)
+        prefix = output(small[1:]) + pynutil.delete(gap + marker) | pynini.cross(marker, "1")
+        tail = (remainder @ pynini.union(*(
+            pynutil.insert("0" * (exponent - width)) + pynini.closure(pynini.union(*"0123456789"), width, width)
+            for width in range(1, slots + 1)
+        )))
+        return prefix + (pynutil.delete(gap) + tail | pynutil.insert("0" * exponent))
+
+    thousands = scale(3, low, 3)
+    lakhs = scale(5, low | thousands, 5)
+    millions = scale(6, low | thousands | lakhs, 6)
+    crores = scale(7, low | thousands | lakhs | millions, 7)
+    compounds = (hundreds | thousands | lakhs | millions | crores).optimize()
+    number = (output(small) | compounds).optimize()
+
+    point = pynutil.delete(gap + keys(POINTS) + gap) + pynutil.insert(".")
+    digit = output(small[:10])
+    decimal = number + point + digit + pynini.closure(pynutil.delete(gap) + digit)
+    shorthand = output([(n, lexeme("en", n)) for n in range(1, 10)]) + pynutil.delete(gap)
+    english_small = [
+        (n, lexeme("en", n) if not n % 10 else lexeme("en", n // 10 * 10) + gap + lexeme("en", n % 10))
+        for n in range(20, 100)
+    ]
+    shorthand += output(english_small, width=2)
+    year_head = output([(n, lexeme("en", n)) for n in range(18, 21)])
+    year_tail = output([(n, lexeme("en", n)) for n in range(10, 20)] + english_small)
+    year = year_head + pynutil.delete(gap) + year_tail
+
+    modifier_values = {"साढ़े": 50, "सवा": 25, "पौने": -25}
+    fraction = pynini.string_map([(spelling_key("डेढ़"), "1.5"), (spelling_key("ढाई"), "2.5")])
+    clock_fractions = pynini.string_map([(spelling_key("डेढ़"), "1:30"), (spelling_key("ढाई"), "2:30")])
+    scale_markers = [(2, hundred_marker)] + [(n, lexeme("scale", n)) for n in (3, 5, 6, 7)]
+    for exponent, marker in scale_markers:
+        multiplier = 10 ** (exponent - 2)
+        for alias, hundredths in (("डेढ़", 150), ("ढाई", 250)):
+            fraction |= pynini.cross(keys(alias) + gap + marker, str(hundredths * multiplier))
+    for modifier, offset in modifier_values.items():
+        prefix = pynutil.delete(keys(modifier) + gap)
+        quantities = []
+        hours = []
+        for value, forms in small[1:]:
+            whole, cents = divmod(value * 100 + offset, 100)
+            quantities.append(pynini.cross(forms, f"{whole}.{cents:02d}".rstrip("0")))
+            if value <= 24:
+                hours.append(pynini.cross(forms, f"{whole}:{cents * 60 // 100:02d}"))
+        fraction |= prefix + pynini.union(*quantities)
+        clock_fractions |= prefix + pynini.union(*hours)
+        for exponent, marker in scale_markers:
+            multiplier = 10 ** (exponent - 2)
+            scaled = pynini.union(*(
+                pynini.cross(forms, str((value * 100 + offset) * multiplier))
+                for value, forms in small[1:]
+            ))
+            fraction |= prefix + scaled + pynutil.delete(gap + marker)
+            fraction |= prefix + pynini.cross(marker, str((100 + offset) * multiplier))
+
+    connector = pynutil.delete(gap + keys(CONNECTORS) + gap)
+    connector += pynutil.insert(f"{NEMO_NON_BREAKING_SPACE}to{NEMO_NON_BREAKING_SPACE}")
+    dash = pynini.cross(gap, "-")
+    explicit = pynini.union(*(
+        pynini.cross(forms, str(value)) + connector + output(small[value + 1:])
+        for value, forms in small[:-1]
+    )).optimize()
+    implicit = pynini.union(*(
+        pynini.cross(forms, str(value)) + dash + output(small[value + 1:value + 11])
+        for value, forms in small[:-1]
+    )).optimize()
+
+    def followed_by(graph, context, weight):
+        # Consume the cue to constrain the number and emit the original cue as a separate token.
+        cue = pynini.project(spelling @ keys(context), "input").optimize()
+        number_and_cue = (
+            tagged(spelling @ graph)
+            + pynutil.delete(gap)
+            + pynutil.insert(' } tokens { ')
+            + tagged(cue)
+        )
+        return pynutil.add_weight(number_and_cue, weight)
+
+    plain = standalone | compounds | decimal | shorthand | fraction
+    duration_pair = year_head + pynini.cross(gap, NEMO_NON_BREAKING_SPACE) + year_tail
+    return (
+        pynutil.add_weight(tagged(spelling @ plain), 1.2)
+        | pynutil.add_weight(tagged(spelling @ year), 1.2)
+        | pynutil.add_weight(tagged(spelling @ explicit), 0.7)
+        | followed_by(output(small), DURATIONS + " " + COUNTS, 1.3)
+        | followed_by(implicit, DURATIONS + " " + COUNTS, 1.0)
+        | followed_by(duration_pair, DURATIONS, 1.1)
+        | followed_by(clock_fractions, "बजे", 0.6)
+    ).optimize()
