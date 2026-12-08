@@ -66,7 +66,7 @@ class ClassifyFst(GraphFst):
         far_file = None
         if cache_dir is not None and cache_dir != "None":
             os.makedirs(cache_dir, exist_ok=True)
-            far_file = os.path.join(cache_dir, "hi_itn_transcript_v3.far")
+            far_file = os.path.join(cache_dir, "hi_itn_transcript_v4.far")
         if not overwrite_cache and far_file and os.path.exists(far_file):
             self.fst = pynini.Far(far_file, mode="r")["tokenize_and_classify"]
             logging.info(f"ClassifyFst.fst was restored from {far_file}.")
@@ -85,7 +85,8 @@ class ClassifyFst(GraphFst):
             date_graph = date.fst
             time = TimeFst(cardinal)
             time_graph = time.fst
-            measure = MeasureFst(cardinal, decimal, require_address_number=True)
+            transcript_graph, ambiguous_inputs, address_numerals = transcript_numbers()
+            measure = MeasureFst(cardinal, decimal, require_address_number=True, address_numerals=address_numerals)
             measure_graph = measure.fst
             money = MoneyFst(cardinal, decimal)
             money_graph = money.fst
@@ -95,7 +96,6 @@ class ClassifyFst(GraphFst):
             whitelist_graph = WhiteListFst().fst
             whitelist_graph = (NEMO_SIGMA - "डॉक्टर") @ whitelist_graph
             word_graph = WordFst().fst
-            transcript_graph, ambiguous_inputs = transcript_numbers()
 
             numbers = (
                 pynutil.add_weight(cardinal_graph, 1.1)

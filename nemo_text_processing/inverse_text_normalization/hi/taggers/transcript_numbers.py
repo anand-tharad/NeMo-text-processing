@@ -36,7 +36,7 @@ def spelling_key(word):
 
 
 def transcript_numbers():
-    """Build weighted name tokens and the acceptor for ambiguous standalone words."""
+    """Build name tokens, the standalone ambiguity filter, and address numerals."""
     rewrites = dict(SPELLING)
     # Canonically equivalent precomposed nukta letters also occur in ASR output.
     for codepoint in range(0x0900, 0x0980):
@@ -185,4 +185,5 @@ def transcript_numbers():
         | followed_by(output(small) | compounds | decimal | fraction, DURATIONS, 0.6)
         | followed_by(fraction, COUNTS + " रुपया रुपये रुपयों", 0.6)
     ).optimize()
-    return graph, ambiguous_inputs
+    address_numerals = (spelling @ (standalone | compounds | decimal)).optimize()
+    return graph, ambiguous_inputs, address_numerals

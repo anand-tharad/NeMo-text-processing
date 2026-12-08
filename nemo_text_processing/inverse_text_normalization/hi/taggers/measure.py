@@ -38,9 +38,12 @@ class MeasureFst(GraphFst):
         cardinal: CardinalFst
         decimal: DecimalFst
         require_address_number: Require a digit or ordinal in keyword-based addresses.
+        address_numerals: Optional graph for additional numbers within a recognized address.
     """
 
-    def __init__(self, cardinal: GraphFst, decimal: GraphFst, require_address_number: bool = False):
+    def __init__(
+        self, cardinal: GraphFst, decimal: GraphFst, require_address_number: bool = False, address_numerals=None
+    ):
         super().__init__(name="measure", kind="classify")
 
         cardinal_graph = cardinal.graph_no_exception
@@ -210,6 +213,8 @@ class MeasureFst(GraphFst):
             pynutil.add_weight(ordinal_word, -0.2),
             pynutil.add_weight(text_word, 0.1),
         ).optimize()
+        if address_numerals is not None:
+            matchable |= pynutil.add_weight(address_numerals, -0.3)
 
         chain = matchable + pynini.closure(pynutil.add_weight(connector + matchable, -0.5))
 
