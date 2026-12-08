@@ -37,9 +37,10 @@ class MeasureFst(GraphFst):
     Args:
         cardinal: CardinalFst
         decimal: DecimalFst
+        require_address_number: Require a digit or ordinal in keyword-based addresses.
     """
 
-    def __init__(self, cardinal: GraphFst, decimal: GraphFst):
+    def __init__(self, cardinal: GraphFst, decimal: GraphFst, require_address_number: bool = False):
         super().__init__(name="measure", kind="classify")
 
         cardinal_graph = cardinal.graph_no_exception
@@ -232,6 +233,15 @@ class MeasureFst(GraphFst):
             context_keywords_fsa,
         ).optimize()
 
+        if require_address_number:
+            # An address keyword can also occur in ordinary prose.
+            address_number = all_digit_inputs | all_ordinal_inputs
+            numbered_input = (
+                pynini.closure(any_word + opt_comma + " ")
+                + address_number
+                + pynini.closure(word_sep + sigma_star, 0, 1)
+            )
+            input_pattern = input_pattern @ numbered_input
         address_graph = pynini.compose(input_pattern, address_content).optimize()
 
         address_graph = (

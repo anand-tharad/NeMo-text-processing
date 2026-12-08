@@ -66,7 +66,7 @@ class ClassifyFst(GraphFst):
         far_file = None
         if cache_dir is not None and cache_dir != "None":
             os.makedirs(cache_dir, exist_ok=True)
-            far_file = os.path.join(cache_dir, "hi_itn_transcript_v2.far")
+            far_file = os.path.join(cache_dir, "hi_itn_transcript_v3.far")
         if not overwrite_cache and far_file and os.path.exists(far_file):
             self.fst = pynini.Far(far_file, mode="r")["tokenize_and_classify"]
             logging.info(f"ClassifyFst.fst was restored from {far_file}.")
@@ -85,7 +85,7 @@ class ClassifyFst(GraphFst):
             date_graph = date.fst
             time = TimeFst(cardinal)
             time_graph = time.fst
-            measure = MeasureFst(cardinal, decimal)
+            measure = MeasureFst(cardinal, decimal, require_address_number=True)
             measure_graph = measure.fst
             money = MoneyFst(cardinal, decimal)
             money_graph = money.fst
