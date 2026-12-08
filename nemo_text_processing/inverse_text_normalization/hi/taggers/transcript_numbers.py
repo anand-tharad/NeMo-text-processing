@@ -81,7 +81,10 @@ def transcript_numbers():
     gap = pynini.closure(NEMO_WHITE_SPACE, 1)
     small = [(value, read(value)) for value in range(100)]
     ambiguous = keys(AMBIGUOUS)
-    ambiguous_inputs = pynini.project(spelling @ ambiguous, "input").optimize()
+    # Difference requires an unweighted, epsilon-free deterministic acceptor.
+    ambiguous_inputs = pynini.project(spelling @ ambiguous, "input")
+    ambiguous_inputs = pynini.arcmap(ambiguous_inputs, map_type="rmweight")
+    ambiguous_inputs = pynini.determinize(ambiguous_inputs.rmepsilon()).arcsort()
     standalone = output(small, exclude=ambiguous)
     two_digits = output(small, width=2)
     hundred_marker = lexeme("hundred", 100)
