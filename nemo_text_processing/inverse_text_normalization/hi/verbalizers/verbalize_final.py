@@ -26,6 +26,16 @@ from nemo_text_processing.inverse_text_normalization.hi.verbalizers.verbalize im
 from nemo_text_processing.inverse_text_normalization.hi.verbalizers.word import WordFst
 
 
+def output_format():
+    """Shared output rewrite for Python ITN and the Sparrowhawk export."""
+    ascii_digits = pynini.string_map(zip("०१२३४५६७८९", "0123456789"))
+    digit_output = pynini.cdrewrite(ascii_digits, "", "", NEMO_SIGMA)
+    attach_punctuation = pynini.cdrewrite(
+        pynutil.delete(" "), "", pynini.union(",", ".", "!", "?", ":", ";", "।", "॥"), NEMO_SIGMA
+    )
+    return (digit_output @ attach_punctuation).optimize()
+
+
 class VerbalizeFinalFst(GraphFst):
     """
     Finite state transducer that verbalizes an entire sentence, e.g.
@@ -47,9 +57,4 @@ class VerbalizeFinalFst(GraphFst):
             + pynutil.delete("}")
         )
         graph = delete_space + pynini.closure(graph + delete_extra_space) + graph + delete_space
-        ascii_digits = pynini.string_map(zip("०१२३४५६७८९", "0123456789"))
-        digit_output = pynini.cdrewrite(ascii_digits, "", "", NEMO_SIGMA)
-        attach_punctuation = pynini.cdrewrite(
-            pynutil.delete(" "), "", pynini.union(",", ".", "!", "?", ":", ";", "।", "॥"), NEMO_SIGMA
-        )
-        self.fst = (graph @ digit_output @ attach_punctuation).optimize()
+        self.fst = (graph @ output_format()).optimize()
