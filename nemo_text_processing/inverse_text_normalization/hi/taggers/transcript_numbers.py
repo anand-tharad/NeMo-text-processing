@@ -18,7 +18,8 @@ SPELLING = {
     "़": "", "्": "", "ँ": "", "ं": "", "ी": "ि", "ू": "ु", "ॉ": "ो", "ै": "े",
     "ऑ": "ओ", "ऐ": "ए", "ई": "इ", "ऊ": "उ",
 }
-AMBIGUOUS = "एक दो वन टू फोर फॉर एट ऐट सेवन"
+AMBIGUOUS = "एक दो नौ वन टू फोर फॉर एट ऐट सेवन"
+RUN_MARKERS = "ज़ीरो जीरो डबल ट्रिपल"
 CONNECTORS = "टू टु"
 POINTS = "पॉइंट पॉइन्ट प्वाइंट पोइंट दशमलव"
 DURATIONS = (
@@ -166,6 +167,85 @@ def transcript_numbers():
         for value, forms in small[:-1]
     )).optimize()
 
+    # Approximate counts in Hindi words: दस दस -> 10-10, दो चार छह -> 2-4-6,
+    # डेढ़ दो -> 1.5-2. English pairs are left alone (ट्वेंटी ट्वेंटी फाइव is a year).
+    hindi = [(value, lexeme("hi", value)) for value in range(100)]
+    not_repeated = keys("एक नौ")
+    repeated = pynini.union(*(
+        pynini.cross((forms - not_repeated) + gap + (forms - not_repeated), f"{value}-{value}")
+        for value, forms in hindi[2:]
+    )).optimize()
+    def after(value):
+        return output(hindi[value + 1:value + 11])
+    ascending = pynini.union(*(
+        pynini.cross(forms, str(value)) + dash + after(value)
+        for value, forms in hindi[:-1]
+    ))
+    ascending |= pynini.union(*(
+        pynini.cross(forms, str(value)) + dash + pynini.cross(next_forms, str(next_value)) + dash + after(next_value)
+        for value, forms in hindi[:-1]
+        for next_value, next_forms in hindi[value + 1:min(value + 11, 99)]
+    ))
+    # Fractional quantities join ranges too: एक डेढ़ -> 1-1.5, डेढ़ दो -> 1.5-2,
+    # तीन साढ़े तीन -> 3-3.5. A pair only counts if it goes up, by at most 10.
+    quantities = [(float(value), str(value), forms) for value, forms in hindi]
+    quantities += [(0.5, "0.5", keys("आधा आधे")), (1.5, "1.5", keys("डेढ़")), (2.5, "2.5", keys("ढाई"))]
+    for modifier, offset in (("साढ़े", 0.5), ("सवा", 0.25), ("पौने", -0.25)):
+        for value, forms in hindi[1:]:
+            amount = value + offset
+            if amount > 0:
+                quantities.append((amount, f"{amount:g}", keys(modifier) + gap + forms))
+    fractional = []
+    for low, low_text, low_forms in quantities:
+        higher = [pynini.cross(forms, text) for amount, text, forms in quantities
+                  if low < amount <= low + 10 and (low % 1 or amount % 1)]
+        if higher:
+            fractional.append(pynini.cross(low_forms, low_text) + dash + pynini.union(*higher))
+    halves = pynini.union(*fractional).optimize()
+    approximate = (repeated | ascending.optimize() | halves).optimize()
+    # दस पांच मिनट: a falling pair is an idiom for "a few"; only before a cue word.
+    falling = pynini.union(*(
+        pynini.cross(forms, str(value)) + dash + output(hindi[max(1, value - 10):value])
+        for value, forms in hindi[2:]
+    )).optimize()
+
+    # Medical speech names nearby values: थर्टी फाइव फोर्टी -> 35-40, फाइव फाइव ->
+    # 5-5, हंड्रेड थर्टी फाइव फोर्टी -> 135-140. Priced above the year reading
+    # (ट्वेंटी ट्वेंटी फाइव stays 2025). टू/फॉर/एट never start one: to/for/at; वन/सेवन are also words.
+    english = [(value, lexeme("en", value) if value < 20 or not value % 10 else
+                lexeme("en", value // 10 * 10) + gap + lexeme("en", value % 10)) for value in range(100)]
+    not_first = keys("टू टु फॉर एट ऐट वन सेवन")
+    english_pair = pynini.union(*(
+        pynini.cross(forms - not_first, str(value)) + dash + output(english[value:value + 11])
+        for value, forms in english[1:]
+    )).optimize()
+    near_hundreds = []
+    for h in range(1, 10):
+        head = pynini.project(output(small[h:h + 1]), "input") + gap + hundred_marker
+        if h == 1:
+            head |= hundred_marker
+        head |= lexeme("en", h)
+        for low in range(10, 99):
+            higher = [pynini.cross(forms, f"{h}{value:02d}") for value, forms in small[low + 1:min(low + 21, 100)]]
+            near_hundreds.append(
+                pynini.cross(head + gap + small[low][1], f"{h}{low:02d}") + dash + pynini.union(*higher))
+    nearby = (english_pair | pynini.union(*near_hundreds)).optimize()
+
+    # English digits said one by one join into one number when there are three or
+    # more, or two or more with ज़ीरो/डबल/ट्रिपल: वन ज़ीरो फाइव -> 105, PINs, phones.
+    en_digit = output([(n, lexeme("en", n)) for n in range(10)])
+    multiplied = pynini.union(*(
+        pynutil.delete(keys(word) + gap) + (en_digit @ pynini.union(*(
+            pynini.cross(str(d), str(d) * times) for d in range(10)
+        )))
+        for word, times in (("डबल", 2), ("ट्रिपल", 3))
+    ))
+    digit_unit = (en_digit | multiplied).optimize()
+    run_two = digit_unit + pynini.closure(pynutil.delete(gap) + digit_unit, 1)
+    run_three = digit_unit + pynini.closure(pynutil.delete(gap) + digit_unit, 2)
+    marked = NEMO_SIGMA + keys(RUN_MARKERS) + NEMO_SIGMA
+    digit_run = (run_three | pynini.compose(marked, run_two)).optimize()
+
     def followed_by(graph, context, weight):
         # Preserve the cue and keep it in the same token as the number.
         cue = pynini.project(spelling @ keys(context), "input").optimize()
@@ -178,6 +258,12 @@ def transcript_numbers():
         pynutil.add_weight(tagged(spelling @ plain), 1.2)
         | pynutil.add_weight(tagged(spelling @ year), 1.2)
         | pynutil.add_weight(tagged(spelling @ explicit), 0.7)
+        | pynutil.add_weight(tagged(spelling @ digit_run), 0.8)
+        | pynutil.add_weight(tagged(spelling @ approximate), 1.0)
+        | followed_by(approximate, DURATIONS + " " + COUNTS, 0.3)
+        | followed_by(falling, DURATIONS + " " + COUNTS, 0.5)
+        | pynutil.add_weight(tagged(spelling @ nearby), 1.25)
+        | followed_by(nearby, DURATIONS + " " + COUNTS, 0.95)
         | followed_by(output(small), DURATIONS + " " + COUNTS, 1.3)
         | followed_by(implicit, DURATIONS + " " + COUNTS, 1.0)
         | followed_by(duration_pair, DURATIONS, 1.1)
@@ -185,5 +271,5 @@ def transcript_numbers():
         | followed_by(output(small) | compounds | decimal | fraction, DURATIONS, 0.6)
         | followed_by(fraction, COUNTS + " रुपया रुपये रुपयों", 0.6)
     ).optimize()
-    address_numerals = (spelling @ (standalone | compounds | decimal)).optimize()
+    address_numerals = (spelling @ (standalone | compounds | decimal | shorthand)).optimize()
     return graph, ambiguous_inputs, address_numerals

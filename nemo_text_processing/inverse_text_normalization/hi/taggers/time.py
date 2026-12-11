@@ -73,16 +73,10 @@ class TimeFst(GraphFst):
             + delete_second
         )
 
-        # hour minute and hour minute without "baje and minat"
-        graph_hm = pynutil.add_weight(
-            self.hour
-            + delete_space
-            + pynini.closure(delete_baje, 0, 1)
-            + delete_space
-            + self.minute
-            + pynini.closure(delete_space + delete_minute, 0, 1),
-            0.01,
-        )
+        # hour minute: needs बजे/बजकर/बजके. Two bare numbers are a pair or a count
+        # (दस दस मिनट, एक दो चीज, एक एक करके), not a clock time.
+        hm = self.hour + delete_space + delete_baje + delete_space + self.minute
+        graph_hm = pynutil.add_weight(hm + pynini.closure(delete_space + delete_minute, 0, 1), 0.01)
 
         # hour second
         graph_hs = pynutil.add_weight(

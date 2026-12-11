@@ -208,46 +208,48 @@ class MeasureFst(GraphFst):
 
         connector = delete_one_space + special_word + delete_one_space
 
-        matchable = pynini.union(
-            pynutil.add_weight(digit_block, -0.1),
-            pynutil.add_weight(ordinal_word, -0.2),
-            pynutil.add_weight(text_word, 0.1),
-        ).optimize()
+        # Inside an address every converted item costs the same small amount and a
+        # plain word costs more, so one long number beats several short ones
+        # (ट्वेंटी फाइव -> 25, not 20 5) and numbers beat leaving words as text.
+        number = pynini.union(
+            pynutil.add_weight(digit_block, 0.1),
+            pynutil.add_weight(ordinal_word, 0.05),
+        )
         if address_numerals is not None:
-            matchable |= pynutil.add_weight(address_numerals, -0.3)
-
-        chain = matchable + pynini.closure(pynutil.add_weight(connector + matchable, -0.5))
-
+            number |= pynutil.add_weight(address_numerals, 0.1)
         opt_comma = pynini.closure(pynini.accep(","), 0, 1)
-        element = chain + opt_comma
-        address_content = element + pynini.closure(pynini.accep(" ") + element)
+        number_item = number + pynini.closure(pynutil.add_weight(connector + number, -0.5)) + opt_comma
+        text_item = pynutil.add_weight(text_word, 0.3) + opt_comma
+        keyword_item = pynutil.add_weight(context_keywords_fsa, 0.3) + opt_comma
+        space = pynini.accep(" ")
 
-        # Context detection: keyword must appear as a complete word in the input
-        any_char = pynini.union(
-            pynini.difference(NEMO_CHAR, NEMO_WHITE_SPACE),
-            NEMO_WHITE_SPACE,
-        ).optimize()
-        sigma_star = pynini.closure(any_char).optimize()
-
-        word_sep = pynini.union(pynini.accep(" "), pynini.accep(",")).optimize()
-
-        input_pattern = pynini.union(
-            context_keywords_fsa + word_sep + sigma_star,
-            sigma_star + pynini.accep(" ") + context_keywords_fsa,
-            sigma_star + pynini.accep(" ") + context_keywords_fsa + word_sep + sigma_star,
-            context_keywords_fsa,
-        ).optimize()
+        # An address is a keyword with numbers, not a sentence that merely contains
+        # both: it starts at a keyword (हाउस नंबर बीस) or ends at one (सात शून्य
+        # शून्य ओक स्ट्रीट), and never runs more than two plain words without a
+        # number or keyword. Before this, any keyword plus any digit word anywhere
+        # turned the whole utterance into one address.
+        tail = pynini.closure(pynini.closure(space + text_item, 0, 2) + space + (number_item | keyword_item))
+        keyword_led = keyword_item + pynini.closure(space + text_item, 0, 1) + space + number_item + tail
+        number_led = (
+            number_item + pynini.closure(space + number_item)
+            + pynini.closure(space + text_item, 0, 2) + space + keyword_item + tail
+        )
+        address_content = (keyword_led | number_led).optimize()
 
         if require_address_number:
             # An address keyword can also occur in ordinary prose.
+            any_char = pynini.union(pynini.difference(NEMO_CHAR, NEMO_WHITE_SPACE), NEMO_WHITE_SPACE).optimize()
+            sigma_star = pynini.closure(any_char).optimize()
+            word_sep = pynini.union(pynini.accep(" "), pynini.accep(",")).optimize()
             address_number = all_digit_inputs | all_ordinal_inputs
             numbered_input = (
                 pynini.closure(any_word + opt_comma + " ")
                 + address_number
                 + pynini.closure(word_sep + sigma_star, 0, 1)
             )
-            input_pattern = input_pattern @ numbered_input
-        address_graph = pynini.compose(input_pattern, address_content).optimize()
+            address_graph = pynini.compose(numbered_input, address_content).optimize()
+        else:
+            address_graph = address_content
 
         address_graph = (
             pynutil.insert('units: "address" cardinal { integer: "')
