@@ -23,7 +23,7 @@ RUN_MARKERS = "ज़ीरो जीरो डबल ट्रिपल"
 CONNECTORS = "टू टु"
 POINTS = "पॉइंट पॉइन्ट प्वाइंट पोइंट दशमलव"
 DURATIONS = (
-    "साल वर्ष बरस महीने महीना महीनों माह हफ्ते हफ्ता सप्ताह दिन दिनों घंटे घंटा घंटों "
+    "साल सालों वर्ष वर्षों बरस बरसों सदी सदियों हफ्तों सेकेंड महीने महीना महीनों माह हफ्ते हफ्ता सप्ताह दिन दिनों घंटे घंटा घंटों "
     "मिनट सेकंड इयर इयर्स ईयर ईयर्स मंथ मंथ्स वीक वीक्स डे डेज़ डेज आवर आवर्स मिनट्स"
 )
 COUNTS = (
@@ -246,6 +246,19 @@ def transcript_numbers():
     marked = NEMO_SIGMA + keys(RUN_MARKERS) + NEMO_SIGMA
     digit_run = (run_three | pynini.compose(marked, run_two)).optimize()
 
+    # X से Y keeps से and stays one unit, so a range or repeat rule cannot pair Y
+    # with the number that starts the next phrase (पचास से अड़तालीस अड़तालीस से
+    # पचास). Two four-digit years are a year range: 1990 से 2000 -> 1990-2000.
+    se = pynini.cross(gap + keys("से") + gap, f"{NEMO_NON_BREAKING_SPACE}से{NEMO_NON_BREAKING_SPACE}")
+    quantity = (number | decimal | shorthand | fraction).optimize()
+    from_to = quantity + se + quantity
+    year4 = pynini.closure(pynini.union(*"0123456789"), 4, 4)
+    year_pair = year4 + pynini.accep(f"{NEMO_NON_BREAKING_SPACE}से{NEMO_NON_BREAKING_SPACE}") + year4
+    not_years = pynini.difference(NEMO_SIGMA, year_pair.optimize()).optimize()
+    year_range = pynini.compose(
+        quantity + pynini.cross(gap + keys("से") + gap, "-") + quantity, year4 + pynini.accep("-") + year4)
+    from_to = (pynini.compose(from_to, not_years) | year_range).optimize()
+
     def followed_by(graph, context, weight):
         # Preserve the cue and keep it in the same token as the number.
         cue = pynini.project(spelling @ keys(context), "input").optimize()
@@ -258,6 +271,7 @@ def transcript_numbers():
         pynutil.add_weight(tagged(spelling @ plain), 1.2)
         | pynutil.add_weight(tagged(spelling @ year), 1.2)
         | pynutil.add_weight(tagged(spelling @ explicit), 0.7)
+        | pynutil.add_weight(tagged(spelling @ from_to), 1.2)
         | pynutil.add_weight(tagged(spelling @ digit_run), 0.8)
         | pynutil.add_weight(tagged(spelling @ approximate), 1.0)
         | followed_by(approximate, DURATIONS + " " + COUNTS, 0.3)

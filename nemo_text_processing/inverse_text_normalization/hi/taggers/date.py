@@ -57,13 +57,16 @@ class DateFst(GraphFst):
         self.day = pynutil.insert("day: \"") + graph_date_days + pynutil.insert("\" ")
         self.month = pynutil.insert("month: \"") + month_graph + pynutil.insert("\" ")
         self.year = pynutil.insert("year: \"") + graph_year + pynutil.insert("\" ")
+        # Only four-digit years form a range: पचास से अड़तालीस is a weight change,
+        # not 50-48.
+        range_year = pynini.compose(cardinal.graph_no_exception, pynini.closure(NEMO_HI_DIGIT, 4, 4))
         self.year_range = (
             pynutil.insert("year: \"")
-            + graph_year
+            + range_year
             + delete_space
             + pynini.cross("से", "-")
             + delete_space
-            + graph_year
+            + range_year
             + delete_space
             + pynutil.insert("\" ")
         )
