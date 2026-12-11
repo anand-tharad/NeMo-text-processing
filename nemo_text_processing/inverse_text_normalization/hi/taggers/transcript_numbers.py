@@ -265,6 +265,13 @@ def transcript_numbers():
         number_and_cue = tagged((spelling @ graph) + pynini.cross(gap, NEMO_NON_BREAKING_SPACE) + cue)
         return pynutil.add_weight(number_and_cue, weight)
 
+    def maybe_followed_by(graph, weight, context, cue_weight):
+        # One copy of graph with an optional cue, not a second copy per weight.
+        cue = pynini.project(spelling @ keys(context), "input").optimize()
+        ending = pynutil.add_weight(pynutil.insert(""), weight) | pynutil.add_weight(
+            pynini.cross(gap, NEMO_NON_BREAKING_SPACE) + cue, cue_weight)
+        return tagged((spelling @ graph) + ending)
+
     plain = standalone | compounds | decimal | shorthand | fraction
     duration_pair = year_head + pynini.cross(gap, NEMO_NON_BREAKING_SPACE) + year_tail
     graph = (
@@ -273,11 +280,9 @@ def transcript_numbers():
         | pynutil.add_weight(tagged(spelling @ explicit), 0.7)
         | pynutil.add_weight(tagged(spelling @ from_to), 1.2)
         | pynutil.add_weight(tagged(spelling @ digit_run), 0.8)
-        | pynutil.add_weight(tagged(spelling @ approximate), 1.0)
-        | followed_by(approximate, DURATIONS + " " + COUNTS, 0.3)
+        | maybe_followed_by(approximate, 1.0, DURATIONS + " " + COUNTS, 0.3)
         | followed_by(falling, DURATIONS + " " + COUNTS, 0.5)
-        | pynutil.add_weight(tagged(spelling @ nearby), 1.25)
-        | followed_by(nearby, DURATIONS + " " + COUNTS, 0.95)
+        | maybe_followed_by(nearby, 1.25, DURATIONS + " " + COUNTS, 0.95)
         | followed_by(output(small), DURATIONS + " " + COUNTS, 1.3)
         | followed_by(implicit, DURATIONS + " " + COUNTS, 1.0)
         | followed_by(duration_pair, DURATIONS, 1.1)
