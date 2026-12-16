@@ -36,8 +36,8 @@ def spelling_key(word):
     return unicodedata.normalize("NFD", word).translate(str.maketrans(SPELLING))
 
 
-def transcript_numbers():
-    """Build name tokens, the standalone ambiguity filter, and address numerals."""
+def transcript_spelling():
+    """Rewrite ASR spellings to the lexicon keys (spelling_key) everywhere in a string."""
     rewrites = dict(SPELLING)
     # Canonically equivalent precomposed nukta letters also occur in ASR output.
     for codepoint in range(0x0900, 0x0980):
@@ -45,7 +45,12 @@ def transcript_numbers():
         key = spelling_key(char)
         if key != char:
             rewrites[char] = key
-    spelling = pynini.cdrewrite(pynini.string_map(rewrites.items()), "", "", NEMO_SIGMA)
+    return pynini.cdrewrite(pynini.string_map(rewrites.items()), "", "", NEMO_SIGMA)
+
+
+def transcript_numbers():
+    """Build name tokens, the standalone ambiguity filter, and address numerals."""
+    spelling = transcript_spelling()
 
     aliases = defaultdict(set)
     with open(get_abs_path("data/numbers/transcript_numbers.tsv"), encoding="utf-8") as lexicon:

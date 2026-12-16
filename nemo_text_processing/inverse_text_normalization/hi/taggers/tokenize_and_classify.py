@@ -29,6 +29,7 @@ from nemo_text_processing.inverse_text_normalization.hi.graph_utils import (
 from nemo_text_processing.inverse_text_normalization.hi.taggers.cardinal import CardinalFst
 from nemo_text_processing.inverse_text_normalization.hi.taggers.date import DateFst
 from nemo_text_processing.inverse_text_normalization.hi.taggers.decimal import DecimalFst
+from nemo_text_processing.inverse_text_normalization.hi.taggers import keep_decimal_words
 from nemo_text_processing.inverse_text_normalization.hi.taggers.fraction import FractionFst
 from nemo_text_processing.inverse_text_normalization.hi.taggers.measure import MeasureFst
 from nemo_text_processing.inverse_text_normalization.hi.taggers.money import MoneyFst
@@ -66,7 +67,8 @@ class ClassifyFst(GraphFst):
         far_file = None
         if cache_dir is not None and cache_dir != "None":
             os.makedirs(cache_dir, exist_ok=True)
-            far_file = os.path.join(cache_dir, "hi_itn_transcript_v4.far")
+            suffix = "_keepdec" if keep_decimal_words.enabled() else ""
+            far_file = os.path.join(cache_dir, f"hi_itn_transcript_v4{suffix}.far")
         if not overwrite_cache and far_file and os.path.exists(far_file):
             self.fst = pynini.Far(far_file, mode="r")["tokenize_and_classify"]
             logging.info(f"ClassifyFst.fst was restored from {far_file}.")
@@ -109,6 +111,12 @@ class ClassifyFst(GraphFst):
                 | pynutil.add_weight(telephone_graph, 1.1)
             )
             numbers = (NEMO_SIGMA - ambiguous_inputs) @ numbers
+            if keep_decimal_words.enabled():
+                # Spoken decimals stay words (keep_decimal_words.py).
+                decimal_words, no_point = keep_decimal_words.keep_decimal_words()
+                numbers = no_point @ numbers
+                transcript_graph = (no_point @ transcript_graph) | pynutil.add_weight(decimal_words, 0.5)
+                logging.info("Spoken decimals are kept as words (HI_ITN_KEEP_DECIMAL_WORDS=1).")
             classify = (
                 numbers
                 | pynutil.add_weight(word_graph, 100)
