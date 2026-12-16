@@ -24,6 +24,7 @@ from nemo_text_processing.inverse_text_normalization.hi.graph_utils import (
 )
 from nemo_text_processing.inverse_text_normalization.hi.verbalizers.verbalize import VerbalizeFst
 from nemo_text_processing.inverse_text_normalization.hi.verbalizers.word import WordFst
+from nemo_text_processing.inverse_text_normalization.hi.verbalizers.word_fixes import word_fixes_fst
 
 
 def output_format():
@@ -33,7 +34,7 @@ def output_format():
     attach_punctuation = pynini.cdrewrite(
         pynutil.delete(" "), "", pynini.union(",", ".", "!", "?", ":", ";", "।", "॥"), NEMO_SIGMA
     )
-    return (digit_output @ attach_punctuation).optimize()
+    return (word_fixes_fst() @ digit_output @ attach_punctuation).optimize()
 
 
 class VerbalizeFinalFst(GraphFst):

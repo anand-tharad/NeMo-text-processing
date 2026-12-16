@@ -78,6 +78,11 @@ testITNWord() {
   runtest $input
 }
 
+testITNWordFixes() {
+  input=$PROJECT_DIR/hi/data_inverse_text_normalization/test_cases_word_fixes.txt
+  runtest $input
+}
+
 testITNWhiteList() {
   input=$PROJECT_DIR/hi/data_inverse_text_normalization/test_cases_whitelist.txt
   runtest $input
